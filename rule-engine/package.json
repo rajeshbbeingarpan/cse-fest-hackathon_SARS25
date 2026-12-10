@@ -1,0 +1,12 @@
+{
+  "name": "nightwatch-rule-engine",
+  "version": "0.1.0",
+  "private": true,
+  "type": "commonjs",
+  "scripts": {
+    "test": "node test/run.js && node test/compile.js && node test/fastparse.js",
+    "test:llm": "node --env-file-if-exists=.env test/llm.js",
+    "try": "node --env-file-if-exists=.env tools/try.js",
+    "night0": "node tools/night0.js"
+  }
+}
