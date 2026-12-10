@@ -80,6 +80,12 @@ const activeProviders = () => slots().map(s => ({ providerName: s.name }));   //
 const restUntil = new Map();   // slot name -> time it may be used again (rate limited / overloaded)
 const dead = new Set();        // slot names that failed permanently (no credit, bad key, retired model)
 const HEDGE_MS = Number(process.env.NW_HEDGE_MS) || 2500;
+const lastError = { at: null, message: null };
+// for /status: slot names and health only, never keys
+function llmStatus() {
+  const now = Date.now();
+  return { slots: slots().map(s => ({ name: s.name, dead: dead.has(s.name), resting_s: Math.max(0, Math.round(((restUntil.get(s.name) || 0) - now) / 1000)) })), last_error: lastError };
+}
 
 function callSlot(s, system, user, timeoutMs, signal) {
   const sig = AbortSignal.any([AbortSignal.timeout(timeoutMs), signal]);
@@ -125,7 +131,7 @@ function defaultLLM(system, user, opts = {}) {
         // fetch timeouts are DOMExceptions with a read-only message: always wrap
         const e = Object.assign(new Error(`${s.name}: ${err.name === 'TimeoutError' || err.name === 'AbortError' ? 'timed out' : err.message}`), { status: err.status, permanent: err.permanent });
         if (process.env.NW_LLM_DEBUG) console.error(`[llm] ${s.name} FAIL ${Date.now() - t0} ms ${e.message.slice(0, 120)}`);
-        last = e;
+        last = e; lastError.at = new Date().toISOString(); lastError.message = e.message.slice(0, 300);
         if (e.status === 429) restUntil.set(s.name, Date.now() + 60000);
         else if (e.status === 503 || e.status === 529) restUntil.set(s.name, Date.now() + 15000);
         else if (e.permanent && (e.status !== 400 || /credit balance/i.test(e.message))) dead.add(s.name);
@@ -137,4 +143,4 @@ function defaultLLM(system, user, opts = {}) {
   });
 }
 
-module.exports = { defaultLLM, activeProviders, slots };
+module.exports = { defaultLLM, activeProviders, slots, llmStatus };

@@ -93,12 +93,21 @@ t('analyst verdicts: FRAUD releases a hold and marks the payee; LEGIT on interna
   const a2 = (await post(N.ev('TRANSFER', 7, { customer: CUST('C-2'), account_id: 'A-2', amount: 30000, rail: 'NPSB', device_id: 'D-2', geo: 'Dhaka', counterparty: { account_id: 'X-1', bank: 'B', name: 'P', first_seen: '2026-01-01' } }))).body;
   assert.strictEqual(a2.decision, 'HOLD', JSON.stringify(a2)); assert.strictEqual(a2.balance_after, 0);   // 5000 + 25000 credited by LEGIT
 });
-t('422: an unparseable SESSION_START ruleset -> the night runs on the default', async () => {
-  const N = nightOf(['If the customer\'s risk score is more than 80, decline it as an account takeover and don\'t check any further rules.']);
-  assert.deepStrictEqual(await post(N.start), { status: 422, body: { error: 'COMPILATION_FAILED' } });
-  assert.deepStrictEqual(await post(N.start), { status: 422, body: { error: 'COMPILATION_FAILED' } });   // duplicate: same answer
-  const r = (await post(N.transfer(1, 100))).body;
-  assert.deepStrictEqual([r.decision, r.reason_codes], ['APPROVE', ['NONE']]);
+t('AI unavailable: the uncompilable rule is left out, the rest of the ruleset still runs', async () => {
+  const N = nightOf(['If the customer\'s risk score is more than 80, decline it as an account takeover and don\'t check any further rules.', HOLD_BIG]);
+  assert.strictEqual((await post(N.start)).body.decision, 'ACK');
+  const r = (await post(N.transfer(1, 25000))).body;
+  assert.deepStrictEqual([r.decision, r.matched_rules], ['HOLD', ['R2']]);
+});
+t('strict mode (NW_PARTIAL=off): 422, duplicate gets the same 422, the night runs on the default', async () => {
+  process.env.NW_PARTIAL = 'off';
+  try {
+    const N = nightOf(['If the customer\'s risk score is more than 80, decline it as an account takeover and don\'t check any further rules.']);
+    assert.deepStrictEqual(await post(N.start), { status: 422, body: { error: 'COMPILATION_FAILED' } });
+    assert.deepStrictEqual(await post(N.start), { status: 422, body: { error: 'COMPILATION_FAILED' } });
+    const r = (await post(N.transfer(1, 100))).body;
+    assert.deepStrictEqual([r.decision, r.reason_codes], ['APPROVE', ['NONE']]);
+  } finally { delete process.env.NW_PARTIAL; }
 });
 t('validation: every 400 code, and a 400 does not take the seq', async () => {
   const N = nightOf([]); await post(N.start);
