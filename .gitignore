@@ -1,0 +1,3 @@
+.env
+rule-cache.json
+node_modules/
