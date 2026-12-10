@@ -58,5 +58,9 @@ server.headersTimeout = 66000;
 if (require.main === module) {
   const port = Number(process.env.PORT) || 8080;
   server.listen(port, () => log(`Night Watch listening on :${port}`));
+  // Free hosting (Render) sleeps after 15 idle minutes and a cold start takes ~1 min, longer than the 8 s request
+  // limit. Ping our own public URL every 10 minutes so the service stays awake for the whole evaluation window.
+  const self = process.env.NW_KEEPALIVE_URL || process.env.RENDER_EXTERNAL_URL;
+  if (self) setInterval(() => fetch(self.replace(/\/$/, '') + '/health').catch(() => {}), 10 * 60 * 1000).unref();
 }
 module.exports = { server, nights, decide };
