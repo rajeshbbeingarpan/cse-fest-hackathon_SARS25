@@ -141,8 +141,9 @@ function defaultLLM(system, user, opts = {}) {
       }, err => {
         running--;
         if (settled) return;                                     // a loser cancelled after the winner answered
-        // fetch timeouts are DOMExceptions with a read-only message: always wrap
-        const e = Object.assign(new Error(`${s.name}: ${err.name === 'TimeoutError' || err.name === 'AbortError' ? 'timed out' : redact(err.message)}`), { status: err.status, permanent: err.permanent ?? !err.status });
+        // fetch timeouts are DOMExceptions with a read-only message: always wrap.
+        // Only HTTP responses with permanent=true (e.g. 401/403/404) are permanent; timeouts/network errors are transient.
+        const e = Object.assign(new Error(`${s.name}: ${err.name === 'TimeoutError' || err.name === 'AbortError' ? 'timed out' : redact(err.message)}`), { status: err.status, permanent: err.permanent ?? false });
         if (process.env.NW_LLM_DEBUG) console.error(`[llm] ${s.name} FAIL ${Date.now() - t0} ms ${e.message.slice(0, 120)}`);
         last = e; lastError.at = new Date().toISOString(); lastError.message = e.message.slice(0, 300);
         if (e.status === 429) restUntil.set(s.name, Date.now() + 60000);

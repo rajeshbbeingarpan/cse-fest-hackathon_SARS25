@@ -113,6 +113,38 @@ t('empty ruleset compiles without calling the model', async () => {
   const out = await C.compileRuleset({ version: 'v', default: { decision: 'HOLD', reason: 'NONE' }, rules: [] }, async () => { throw new Error('called'); });
   assert.deepStrictEqual(out.rules, []);
 });
+t('llm failover: timeout does not permanently kill a slot; HTTP 401 does', async () => {
+  const prev = { p: process.env.NW_PROVIDERS, k: process.env.GEMINI_API_KEY, m: process.env.NW_GEMINI_MODELS, f: global.fetch };
+  process.env.NW_PROVIDERS = 'gemini';
+  process.env.GEMINI_API_KEY = 'test-key';
+  process.env.NW_GEMINI_MODELS = 'm1,m2';
+  const llmPath = require.resolve('../src/llm');
+  delete require.cache[llmPath];
+  const { defaultLLM, llmStatus } = require('../src/llm');
+  let round = 0;
+  global.fetch = async (url, init) => {
+    const { model } = JSON.parse(init.body);
+    if (round === 0 && model === 'm1') throw new DOMException('timed out', 'TimeoutError');
+    if (round === 1 && model === 'm1') return { ok: true, json: async () => ({ choices: [{ message: { content: 'from-m1' } }] }) };
+    if (round === 2 && model === 'm1') return { ok: false, status: 401, text: async () => 'bad key' };
+    return { ok: true, json: async () => ({ choices: [{ message: { content: 'from-' + model } }] }) };
+  };
+  try {
+    assert.strictEqual(await defaultLLM('s', 'u'), 'from-m2');
+    assert.strictEqual(llmStatus().slots.find(s => s.name === 'gemini/m1').dead, false);
+    round = 1;
+    assert.strictEqual(await defaultLLM('s', 'u'), 'from-m1');
+    round = 2;
+    assert.strictEqual(await defaultLLM('s', 'u'), 'from-m2');
+    assert.strictEqual(llmStatus().slots.find(s => s.name === 'gemini/m1').dead, true);
+  } finally {
+    delete require.cache[llmPath];
+    global.fetch = prev.f;
+    for (const [envKey, val] of [['NW_PROVIDERS', prev.p], ['GEMINI_API_KEY', prev.k], ['NW_GEMINI_MODELS', prev.m]]) {
+      if (val === undefined) delete process.env[envKey]; else process.env[envKey] = val;
+    }
+  }
+});
 
 (async () => {
   for (const [n, f] of tests) { try { await f(); pass++; } catch (e) { console.log('FAIL', n, '-', e.message); process.exitCode = 1; } }
