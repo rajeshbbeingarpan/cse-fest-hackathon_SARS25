@@ -7,6 +7,6 @@
   "scripts": {
     "start": "node service/server.js",
     "dev": "node --env-file-if-exists=rule-engine/.env service/server.js",
-    "test": "cd rule-engine && npm test && cd .. && node service/test/replay.js && node service/test/messy.js"
+    "test": "cd rule-engine && npm test && cd .. && node service/test/replay.js && node service/test/messy.js && node source/test.js"
   }
 }

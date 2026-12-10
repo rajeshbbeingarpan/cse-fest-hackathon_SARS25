@@ -6,7 +6,7 @@ const {
   AuthValidationError,
   isAuthEvent,
   handleAuthEvent,
-} = require("../src/auth");
+} = require("./index");
 
 const BASE_CUSTOMER = {
   id: "C-113",
@@ -263,6 +263,20 @@ function testValidationErrorsAndIsolation() {
         seq: 2,
         ts: "2026-02-30T23:00:00+06:00",
         received_at: "2026-02-30T23:00:01+06:00",
+        type: "SIM_SWAP",
+        customer: BASE_CUSTOMER,
+      }, store),
+    (err) => err instanceof AuthValidationError && err.code === "INVALID_FIELD" && err.status === 400
+  );
+
+  // received_at earlier than ts must fail with INVALID_FIELD
+  assert.throws(
+    () =>
+      handleAuthEvent({
+        session_id: "S-A",
+        seq: 2,
+        ts: "2026-12-10T23:00:05+06:00",
+        received_at: "2026-12-10T23:00:00+06:00",
         type: "SIM_SWAP",
         customer: BASE_CUSTOMER,
       }, store),

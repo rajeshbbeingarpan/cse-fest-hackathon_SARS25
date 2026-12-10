@@ -139,6 +139,9 @@ function validateEnvelope(event) {
 
   const tsSec = parseTimestamp(ts);
   const receivedAtSec = parseTimestamp(receivedAt);
+  if (receivedAtSec < tsSec) {
+    throw new AuthValidationError("INVALID_FIELD", 400);
+  }
 
   return { tsSec, receivedAtSec };
 }
