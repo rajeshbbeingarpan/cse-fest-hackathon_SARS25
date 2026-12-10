@@ -4,7 +4,9 @@
 const http = require('http');
 const { validate, VError } = require('./validate');
 const { Night } = require('./night');
-const { defaultLLM } = require('../rule-engine/src/llm');
+const { defaultLLM, llmStatus } = require('../rule-engine/src/llm');
+const { stats } = require('../rule-engine/src/compiler');
+const STARTED = new Date().toISOString();
 
 const nights = new Map();                         // session_id -> Night
 const log = (...a) => { if (process.env.NW_QUIET !== '1') console.log(new Date().toISOString(), ...a); };
@@ -39,6 +41,7 @@ const server = http.createServer((req, res) => {
   const arrived = Date.now();
   const path = req.url.split('?')[0];
   if (req.method === 'GET' && (path === '/health' || path === '/')) return send(res, 200, { status: 'ok' });
+  if (req.method === 'GET' && path === '/status') return send(res, 200, { started: STARTED, nights_in_memory: nights.size, compiled_rules: { fast_path: stats.fast, llm: stats.llm, last_compile_error: stats.lastError || null }, llm: llmStatus() });
   if (req.method !== 'POST' || path !== '/decide') return send(res, 404, { error: 'NOT_FOUND' });
   const chunks = []; let size = 0;
   req.on('data', c => { size += c.length; if (size > 5e6) req.destroy(); else chunks.push(c); });

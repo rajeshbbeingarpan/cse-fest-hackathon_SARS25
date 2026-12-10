@@ -110,7 +110,10 @@ class Night {
   async compile(rules, arrived) {
     // compiling counts toward this request's 8 s; leave room for the queue wait already spent
     const budgetMs = Math.max(1000, Math.min(7000, arrived + 7300 - Date.now()));
-    return prepare(await compileRuleset(rules, this.llm, { budgetMs }));
+    const partial = process.env.NW_PARTIAL !== 'off';
+    const compiled = await compileRuleset(rules, this.llm, { budgetMs, partial });
+    if (compiled.skipped && compiled.skipped.length) this.log(`night ${this.id}: left out uncompilable rules: ${compiled.skipped.join(' | ')}`);
+    return prepare(compiled);
   }
 
   async start(ev, arrived) {

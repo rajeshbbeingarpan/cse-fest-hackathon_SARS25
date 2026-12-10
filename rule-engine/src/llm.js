@@ -18,8 +18,21 @@ const DEFAULT_MODELS = {
   openrouter: '',
 };
 
+// A key pasted with its name ("GEMINI_API_KEY=...") or with other lines around it still works.
+function keyOf(name) {
+  const raw = process.env[name];
+  if (!raw) return '';
+  const lines = String(raw).split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  const named = lines.find(l => l.startsWith(name + '='));
+  const v = named ? named.slice(name.length + 1) : lines[lines.length - 1];
+  return v.replace(/^["']|["']$/g, '').trim();
+}
+// Never let a secret reach a log, an error message or /status.
+const SECRET = /(sk-ant-[\w-]+|AIza[\w-]{20,}|AQ\.[\w.-]{20,}|gsk_[\w]{20,}|sk-or-[\w-]+|Bearer\s+\S+|[A-Za-z0-9_\-]{32,})/g;
+const redact = s => String(s).replace(SECRET, '[redacted]');
+
 function httpError(status, body) {
-  const e = new Error('LLM HTTP ' + status + ' ' + String(body).replace(/\s+/g, ' ').slice(0, 200));
+  const e = new Error('LLM HTTP ' + status + ' ' + redact(String(body).replace(/\s+/g, ' ').slice(0, 200)));
   // 400/401/403/404 (bad request, bad key, no credit, retired model) never succeed on retry; 408 / 429 / 5xx may.
   e.permanent = status < 500 && status !== 429 && status !== 408;
   e.status = status;
@@ -29,7 +42,7 @@ function httpError(status, body) {
 async function anthropicCall(model, system, user, signal) {
   const res = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST', signal,
-    headers: { 'x-api-key': process.env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+    headers: { 'x-api-key': keyOf('ANTHROPIC_API_KEY'), 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
     body: JSON.stringify({
       model, max_tokens: 4000, temperature: 0,
       system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }],   // identical every call
@@ -54,7 +67,7 @@ async function compatCall(provider, model, system, user, signal) {
   if (p.json) body.response_format = { type: 'json_object' };
   const res = await fetch(p.url, {
     method: 'POST', signal,
-    headers: { authorization: 'Bearer ' + process.env[p.key], 'content-type': 'application/json' },
+    headers: { authorization: 'Bearer ' + keyOf(p.key), 'content-type': 'application/json' },
     body: JSON.stringify(body),
   });
   if (!res.ok) throw httpError(res.status, await res.text());
@@ -69,7 +82,7 @@ function slots() {
   const order = (process.env.NW_PROVIDERS || 'anthropic,gemini,groq,openrouter').split(',').map(s => s.trim()).filter(Boolean);
   const out = [];
   for (const prov of order) {
-    if (!KEYS[prov] || !process.env[KEYS[prov]]) continue;
+    if (!KEYS[prov] || !keyOf(KEYS[prov])) continue;
     const models = (process.env[`NW_${prov.toUpperCase()}_MODELS`] || DEFAULT_MODELS[prov]).split(',').map(s => s.trim()).filter(Boolean);
     for (const model of models) out.push({ name: `${prov}/${model}`, prov, model });
   }
@@ -80,6 +93,12 @@ const activeProviders = () => slots().map(s => ({ providerName: s.name }));   //
 const restUntil = new Map();   // slot name -> time it may be used again (rate limited / overloaded)
 const dead = new Set();        // slot names that failed permanently (no credit, bad key, retired model)
 const HEDGE_MS = Number(process.env.NW_HEDGE_MS) || 2500;
+const lastError = { at: null, message: null };
+// for /status: slot names and health only, never keys
+function llmStatus() {
+  const now = Date.now();
+  return { slots: slots().map(s => ({ name: s.name, dead: dead.has(s.name), resting_s: Math.max(0, Math.round(((restUntil.get(s.name) || 0) - now) / 1000)) })), last_error: lastError };
+}
 
 function callSlot(s, system, user, timeoutMs, signal) {
   const sig = AbortSignal.any([AbortSignal.timeout(timeoutMs), signal]);
@@ -123,9 +142,9 @@ function defaultLLM(system, user, opts = {}) {
         running--;
         if (settled) return;                                     // a loser cancelled after the winner answered
         // fetch timeouts are DOMExceptions with a read-only message: always wrap
-        const e = Object.assign(new Error(`${s.name}: ${err.name === 'TimeoutError' || err.name === 'AbortError' ? 'timed out' : err.message}`), { status: err.status, permanent: err.permanent });
+        const e = Object.assign(new Error(`${s.name}: ${err.name === 'TimeoutError' || err.name === 'AbortError' ? 'timed out' : redact(err.message)}`), { status: err.status, permanent: err.permanent ?? !err.status });
         if (process.env.NW_LLM_DEBUG) console.error(`[llm] ${s.name} FAIL ${Date.now() - t0} ms ${e.message.slice(0, 120)}`);
-        last = e;
+        last = e; lastError.at = new Date().toISOString(); lastError.message = e.message.slice(0, 300);
         if (e.status === 429) restUntil.set(s.name, Date.now() + 60000);
         else if (e.status === 503 || e.status === 529) restUntil.set(s.name, Date.now() + 15000);
         else if (e.permanent && (e.status !== 400 || /credit balance/i.test(e.message))) dead.add(s.name);
@@ -137,4 +156,4 @@ function defaultLLM(system, user, opts = {}) {
   });
 }
 
-module.exports = { defaultLLM, activeProviders, slots };
+module.exports = { defaultLLM, activeProviders, slots, llmStatus, redact, keyOf };

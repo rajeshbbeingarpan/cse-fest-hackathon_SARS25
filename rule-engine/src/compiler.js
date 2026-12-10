@@ -329,17 +329,24 @@ function compileTexts(texts, llm, deadline) {
 
 // ruleset (as received) -> compiled ruleset { version, default, rules:[{id,priority,enabled,when,then,stop}] }
 // Throws { code: 'COMPILATION_FAILED' } -> answer 422. Disabled rules are never compiled (they are skipped anyway).
-async function compileRuleset(ruleset, llm, { budgetMs = Number(process.env.NW_COMPILE_BUDGET_MS) || 7000 } = {}) {
+// partial: rules that could not be compiled in time are LEFT OUT instead of failing the whole ruleset (the result
+// lists them in .skipped). A 422 costs every rule of the night; the rules the fast path declines are mostly ones that
+// read something the table does not define, whose correct meaning is "never matches" - exactly what leaving them out gives.
+async function compileRuleset(ruleset, llm, { budgetMs = Number(process.env.NW_COMPILE_BUDGET_MS) || 7000, partial = false } = {}) {
   const deadline = Date.now() + budgetMs;
   const enabled = (ruleset.rules || []).filter(r => r.enabled !== false);
   const promises = compileTexts(enabled.map(r => r.text), llm, deadline);
   const results = await Promise.allSettled(enabled.map(r => promises.get(r.text).then(clone)));
   const failed = results.map((x, i) => x.status === 'rejected' ? `${enabled[i].id}: ${x.reason && x.reason.message}` : null).filter(Boolean);
-  if (failed.length) { const e = new Error('COMPILATION_FAILED: ' + failed.join(' | ')); e.code = 'COMPILATION_FAILED'; throw e; }
+  if (failed.length) {
+    stats.lastError = require('./llm').redact(failed.join(' | ')).slice(0, 500);
+    if (!partial) { const e = new Error('COMPILATION_FAILED: ' + failed.join(' | ')); e.code = 'COMPILATION_FAILED'; throw e; }
+  }
   return {
     version: ruleset.version,
     default: ruleset.default,
-    rules: enabled.map((src, i) => ({ id: src.id, priority: src.priority, enabled: true, ...results[i].value })),
+    rules: enabled.map((src, i) => results[i].status === 'fulfilled' ? { id: src.id, priority: src.priority, enabled: true, ...results[i].value } : null).filter(Boolean),
+    skipped: failed,
   };
 }
 
