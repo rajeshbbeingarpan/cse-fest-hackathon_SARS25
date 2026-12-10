@@ -1,0 +1,12 @@
+{
+  "name": "night-watch",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Night Watch: real-time fraud rule engine service (RUET CSE Fest 2K27)",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node service/server.js",
+    "dev": "node --env-file-if-exists=rule-engine/.env service/server.js",
+    "test": "cd rule-engine && npm test && cd .. && node service/test/replay.js && node service/test/messy.js"
+  }
+}

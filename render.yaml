@@ -1,0 +1,18 @@
+# Render blueprint: New + > Blueprint > this repo. Set GEMINI_API_KEY when asked.
+services:
+  - type: web
+    name: night-watch
+    runtime: node
+    plan: free
+    buildCommand: "true"
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: NW_PROVIDERS
+        value: gemini,groq
+      - key: NW_CACHE_FILE
+        value: /tmp/rule-cache.json
