@@ -32,14 +32,14 @@ class Night {
     this.confirmedFraud = new Set();
     this.ruleset = null;           // prepared ruleset
     this.cap = 0; this.gapMs = 1500;
-    this.timer = null; this.busy = false; this.ended = false;
+    this.timer = null; this.busy = false; this.started = false; this.ended = false;
   }
 
   // ---- delivery: ordering + idempotency ----
   submit(ev, arrived = Date.now()) {
     const key = canonical(ev), seq = ev.seq;
     // a 400 changes no state and does not take its seq's turn: check accounts before queueing
-    if ((MONEY_IN.has(ev.type) || MONEY_OUT.has(ev.type)) && this.accounts.size) { const bad = this.unknownAccount(ev); if (bad) return Promise.resolve(bad); }
+    if ((MONEY_IN.has(ev.type) || MONEY_OUT.has(ev.type)) && this.started) { const bad = this.unknownAccount(ev); if (bad) return Promise.resolve(bad); }
     const d = this.done.get(seq);
     if (d) return Promise.resolve(d.key === key ? d.res : err(409, 'PAYLOAD_MISMATCH'));
     const p = this.pending.get(seq);
@@ -120,6 +120,7 @@ class Night {
     const c = ev.config;
     this.cap = c.hold_capacity_per_hour; this.gapMs = c.gap_timeout_ms;
     for (const a of c.accounts) this.accounts.set(a.account_id, { balance: a.balance });
+    this.started = true;
     try { this.ruleset = await this.compile(c.rules, arrived); return ACK(); }
     catch (e) {
       // the night exists with its config and accounts but no rules: every event gets the default (Rule Language 1.8)

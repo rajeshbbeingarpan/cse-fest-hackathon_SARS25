@@ -141,6 +141,11 @@ t('isolation: two nights with the same account ids do not share balances', async
   await post(A.transfer(1, 90000));
   assert.strictEqual((await post(B.transfer(1, 90000))).body.balance_after, 10000);
 });
+t('empty accounts list returns 400 UNKNOWN_ACCOUNT rather than 500 INTERNAL', async () => {
+  const N = nightOf([], { accounts: [] });
+  assert.strictEqual((await post(N.start)).status, 200);
+  assert.deepStrictEqual(await post(N.transfer(1, 100)), { status: 400, body: { error: 'UNKNOWN_ACCOUNT' } });
+});
 
 (async () => {
   await new Promise(r => server.listen(0, r));
