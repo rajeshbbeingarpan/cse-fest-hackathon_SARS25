@@ -339,7 +339,7 @@ async function compileRuleset(ruleset, llm, { budgetMs = Number(process.env.NW_C
   const results = await Promise.allSettled(enabled.map(r => promises.get(r.text).then(clone)));
   const failed = results.map((x, i) => x.status === 'rejected' ? `${enabled[i].id}: ${x.reason && x.reason.message}` : null).filter(Boolean);
   if (failed.length) {
-    stats.lastError = failed.join(' | ').slice(0, 500);
+    stats.lastError = require('./llm').redact(failed.join(' | ')).slice(0, 500);
     if (!partial) { const e = new Error('COMPILATION_FAILED: ' + failed.join(' | ')); e.code = 'COMPILATION_FAILED'; throw e; }
   }
   return {
